@@ -1,0 +1,11 @@
+{
+  "pre": [
+    {"cdp": ["WebAuthn.enable", {}]},
+    {"cdp": ["WebAuthn.addVirtualAuthenticator", {"options": {"protocol": "ctap2", "transport": "internal", "hasResidentKey": true, "hasUserVerification": true, "isUserVerified": true}}]}
+  ],
+  "steps": [
+    {"until": "done RESULT", "timeout": 120000},
+    {"shot": "end"},
+    {"eval": "PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(String)"}
+  ]
+}

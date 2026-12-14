@@ -1,0 +1,9 @@
+# build trees
+**/source/out/
+**/source/build/
+output/
+# binaries built by CMake into the extension folder
+source/GMBiometrics_gml/extensions/GMBiometrics/*.pdb
+source/GMBiometrics_gml/extensions/GMBiometrics/*.lib
+source/GMBiometrics_gml/extensions/GMBiometrics/*.exp
+.DS_Store

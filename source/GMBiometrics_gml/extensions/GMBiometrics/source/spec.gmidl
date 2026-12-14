@@ -1,0 +1,282 @@
+[gml_api]
+module GMBiometrics;
+
+// GMBiometrics: biometric unlock (fingerprint, face, iris) and secure key-value storage for GameMaker.
+//
+//   Android   BiometricPrompt (Android 9+; strong / weak classes and device credential on Android 11+),
+//             values encrypted with keys in the Android Keystore.
+//   iOS       LocalAuthentication (Face ID, Touch ID, passcode), values in the Keychain.
+//   macOS     LocalAuthentication (Touch ID, login password), values in the Keychain.
+//   Windows   Windows Hello (UserConsentVerifier: fingerprint, face, PIN), values encrypted with DPAPI.
+//   Linux     no biometrics; values in the desktop's Secret Service (GNOME Keyring, KWallet) through libsecret.
+//   HTML5     reports whether the browser has a platform authenticator; authentication and storage are unsupported.
+//
+// Every asynchronous function returns a BiometricsError right away AND calls its callback exactly once, on the game
+// thread, a frame or more later - with a failure result when the request was refused (the same error it returned).
+// Synchronous functions that fail set the last error: biometrics_get_last_error_code() / biometrics_get_last_error().
+// Off-platform (a target the extension doesn't build for) every call returns undefined and does nothing.
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------------------------------------------------
+
+[global, bind = typed_gml]
+enum BiometricsError : int32
+{
+    Ok = 0,
+    Unsupported = -1,             // this platform / OS version has no such feature
+    InvalidArgument = -2,         // empty or too long key, bad enum value, wrong option type
+    Busy = -3,                    // another prompt is already on screen (one at a time)
+    NoHardware = -4,              // the device has no biometric sensor
+    HardwareUnavailable = -5,     // the sensor exists but can't be used now (busy, disabled by policy, remote session)
+    NotEnrolled = -6,             // no fingerprint / face is enrolled
+    NoDeviceCredential = -7,      // no PIN, pattern, passcode or password is set
+    Lockout = -8,                 // too many failed attempts: biometrics are locked for a while
+    LockoutPermanent = -9,        // locked until the user unlocks with the PIN / passcode
+    UserCancel = -10,             // the user closed the prompt
+    SystemCancel = -11,           // the system closed the prompt (the game went to the background, another app...)
+    AppCancel = -12,              // biometrics_cancel() or biometrics_shutdown()
+    UserFallback = -13,           // the user pressed the fallback button (options.fallback_text): show your own login
+    AuthFailed = -14,             // the user was not recognised (after the platform's retries)
+    Timeout = -15,                // the prompt timed out
+    NotFound = -16,               // no value stored under this key
+    KeyInvalidated = -17,         // the biometrics changed since the value was stored: the value is gone (deleted)
+    StorageError = -18,           // the platform store failed (locked keychain, I/O error...): see message / platform_code
+    SecurityUpdateRequired = -19, // Android: a security vulnerability was found in a sensor; the OS needs an update
+    NotInteractive = -20,         // no window / activity to show a prompt in (the game is in the background)
+    ValueTooLarge = -21,          // the value is over 1 MiB (UTF-8)
+    Unknown = -99
+}
+
+// Bit flags: the kinds of biometric hardware the device has (BiometricsInfo.types)
+[global, bind = typed_gml]
+enum BiometricsType : int32
+{
+    None = 0,
+    Fingerprint = 1,  // Touch ID, fingerprint sensor
+    Face = 2,         // Face ID, face unlock, Windows Hello face
+    Iris = 4,
+    Other = 8         // biometrics of a kind the platform doesn't name (Windows Hello without a known sensor, Optic ID)
+}
+
+// Android's biometric classes (BIOMETRIC_STRONG = Class 3, BIOMETRIC_WEAK = Class 2). Other platforms: always Strong.
+[global, bind = typed_gml]
+enum BiometricsStrength : int32
+{
+    Strong = 0,
+    Weak = 1
+}
+
+// How the user proved who they are (BiometricsAuthResult.method)
+[global, bind = typed_gml]
+enum BiometricsMethod : int32
+{
+    None = 0,             // not authenticated
+    Biometric = 1,
+    DeviceCredential = 2, // PIN, pattern, passcode or password
+    Unknown = 3           // authenticated; the platform doesn't say how (Windows Hello, Android 9-10)
+}
+
+// What reading a stored value requires (biometrics_storage_set)
+[global, bind = typed_gml]
+enum BiometricsAccess : int32
+{
+    None = 0,                       // no prompt: protected by the OS store and the user's login only
+    Biometry = 1,                   // a biometric match. Enrolling a new fingerprint / face deletes the value
+    BiometryOrDeviceCredential = 2  // a biometric match, or the device PIN / passcode / password
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Structs
+// ---------------------------------------------------------------------------------------------------------------------
+
+// biometrics_get_info()
+[global]
+class `[[BiometricsInfo]]` prototype Object
+{
+    // The platform has an authentication API at all (false on Linux, HTML5 and Android < 9)
+    [field] property supported : bool { get; set; }
+    // biometrics_authenticate() with biometrics only (strong class on Android) can succeed now
+    [field] property available : bool { get; set; }
+    // BiometricsError: why biometrics are not available (Ok when available)
+    [field] property status : int32 { get; set; }
+    // BiometricsType flags: the biometric hardware of the device (0 when unknown)
+    [field] property types : int32 { get; set; }
+    // At least one fingerprint / face is enrolled
+    [field] property enrolled : bool { get; set; }
+    // A PIN / pattern / passcode / password is set, so allow_device_credential can work
+    [field] property device_credential : bool { get; set; }
+    // Android: biometrics of Class 3 (Strong) / Class 2 (Weak) can be used now. Elsewhere both equal "available"
+    [field] property strong_available : bool { get; set; }
+    [field] property weak_available : bool { get; set; }
+    // biometrics_storage_* work (false on HTML5, and on Linux without a Secret Service)
+    [field] property storage_supported : bool { get; set; }
+    // true: values stored with an access level are locked by the OS key store, which checks the user itself
+    // (Android Keystore, iOS Keychain, macOS Keychain when the app is signed with a keychain entitlement).
+    // false: the extension checks the user before it reads the value (Windows, unsigned macOS apps).
+    [field] property storage_hardware_gated : bool { get; set; }
+    // What does the work: "BiometricPrompt + Android Keystore", "LocalAuthentication + Keychain"...
+    [field] property backend : string { get; set; }
+    // The platform's own status code behind "status" (Android BiometricManager / LAError / UserConsentVerifierAvailability)
+    [field] property platform_code : int32 { get; set; }
+}
+
+// biometrics_authenticate(options, callback) and biometrics_storage_get(key, options, callback). Every field is optional.
+[global]
+class `[[BiometricsAuthOptions]]` prototype Object
+{
+    // Why the game asks (iOS / macOS / Windows main text, Android description). Default "Confirm it's you"
+    [field, type_hint = `string?`]
+    property reason : gmval { get; set; }
+    // Android prompt title. Default: the reason
+    [field, type_hint = `string?`]
+    property title : gmval { get; set; }
+    // Android prompt subtitle. Default: none
+    [field, type_hint = `string?`]
+    property subtitle : gmval { get; set; }
+    // Text of the cancel button (Android: required when device credential is off; default "Cancel"). iOS / macOS too
+    [field, type_hint = `string?`]
+    property cancel_text : gmval { get; set; }
+    // iOS / macOS: text of the fallback button shown after a failed match; "" hides it. Default: the system's
+    // ("Enter Password"). Pressing it ends with UserFallback when allow_device_credential is false.
+    [field, type_hint = `string?`]
+    property fallback_text : gmval { get; set; }
+    // Let the user use the device PIN / pattern / passcode / password instead of biometrics. Default false
+    [field, type_hint = `bool?`]
+    property allow_device_credential : gmval { get; set; }
+    // BiometricsStrength (Android). Default Strong
+    [field, type_hint = `int32?`]
+    property strength : gmval { get; set; }
+    // Android: face unlock waits for a "Confirm" tap after the match. Default true
+    [field, type_hint = `bool?`]
+    property confirmation_required : gmval { get; set; }
+}
+
+// Callback of biometrics_authenticate
+[global]
+class `[[BiometricsAuthResult]]` prototype Object
+{
+    [field] property success : bool { get; set; }
+    // BiometricsError
+    [field] property error : int32 { get; set; }
+    // What happened, in English (from the platform when it says)
+    [field] property message : string { get; set; }
+    // BiometricsMethod
+    [field] property method : int32 { get; set; }
+    // The platform's own error code (BiometricPrompt BIOMETRIC_ERROR_*, LAError, HRESULT...), 0 when none
+    [field] property platform_code : int32 { get; set; }
+}
+
+// Callback of biometrics_storage_set / biometrics_storage_get
+[global]
+class `[[BiometricsStorageResult]]` prototype Object
+{
+    [field] property success : bool { get; set; }
+    // BiometricsError
+    [field] property error : int32 { get; set; }
+    [field] property message : string { get; set; }
+    // "set" or "get"
+    [field] property operation : string { get; set; }
+    [field] property key : string { get; set; }
+    // biometrics_storage_get: the value ("" on failure)
+    [field] property value : string { get; set; }
+    // BiometricsAccess the value was stored with (get: when the platform knows it; -1 otherwise)
+    [field] property access : int32 { get; set; }
+    // BiometricsMethod: how the user unlocked a protected value (None when no prompt was needed)
+    [field] property method : int32 { get; set; }
+    [field] property platform_code : int32 { get; set; }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Availability
+// ---------------------------------------------------------------------------------------------------------------------
+
+// What the device has and what can be used now. Cheap enough to call when a menu opens; don't call it every step.
+[global, bind = typed_gml, type_hint = `BiometricsInfo`]
+function biometrics_get_info() : gmval;
+
+// Whether biometrics_authenticate with these settings can succeed now: Ok, or the reason it can't (NoHardware,
+// NotEnrolled, NoDeviceCredential, Lockout, HardwareUnavailable, Unsupported...). strength is a BiometricsStrength.
+[global, bind = typed_gml]
+function biometrics_can_authenticate(allow_device_credential : bool, strength : int32) : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Authentication
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Shows the system prompt. callback(result : BiometricsAuthResult) is called exactly once.
+// Returns Ok when the prompt was started, else the error the callback will also get (Busy, InvalidArgument, the
+// availability error, NotInteractive...). options: a BiometricsAuthOptions struct, or undefined for the defaults.
+[global, bind = typed_gml]
+function biometrics_authenticate([type_hint = `BiometricsAuthOptions?`] options : gmval, callback : func) : int32;
+
+// Closes the prompt of biometrics_authenticate / biometrics_storage_get: its callback gets AppCancel.
+// Returns Ok, or NotFound when no prompt is open.
+[global, bind = typed_gml]
+function biometrics_cancel() : int32;
+
+// true while a prompt is on screen (or about to be)
+[global, bind = typed_gml]
+function biometrics_is_busy() : bool;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Secure storage
+// ---------------------------------------------------------------------------------------------------------------------
+// Values are strings of up to 1 MiB (UTF-8) under keys of 1 to 120 bytes (UTF-8), kept per "service" (one name per
+// game: the bundle id / package name on mobile and macOS, the executable's name on Windows and Linux; change it with
+// biometrics_set_service). They live in the OS store, outside the game's save folder, and survive reinstalls on iOS.
+// A value stored with an access level other than None needs a prompt to be read (never to be written or deleted).
+
+// Stores (or replaces) a value. access is a BiometricsAccess: Biometry / BiometryOrDeviceCredential need that kind
+// of authentication to be available now. callback(result : BiometricsStorageResult) is called exactly once.
+[global, bind = typed_gml]
+function biometrics_storage_set(key : string, value : string, access : int32, callback : func) : int32;
+
+// Reads a value. If it was stored with an access level the system prompt is shown first (options as in
+// biometrics_authenticate; allow_device_credential and strength come from how the value was stored).
+// callback(result : BiometricsStorageResult): result.value, or NotFound / KeyInvalidated / UserCancel...
+[global, bind = typed_gml]
+function biometrics_storage_get(key : string, [type_hint = `BiometricsAuthOptions?`] options : gmval, callback : func) : int32;
+
+// Whether a value is stored under the key (never prompts). On failure: false and the last error is set.
+[global, bind = typed_gml]
+function biometrics_storage_exists(key : string) : bool;
+
+// Deletes one value (never prompts). Ok, NotFound, InvalidArgument, StorageError, Unsupported
+[global, bind = typed_gml]
+function biometrics_storage_delete(key : string) : int32;
+
+// Deletes every value of the current service. Ok (also when there was nothing), StorageError, Unsupported
+[global, bind = typed_gml]
+function biometrics_storage_clear() : int32;
+
+// The keys of the current service, sorted. [] on failure (the last error says why)
+[global, bind = typed_gml, type_hint = `string[]`]
+function biometrics_storage_keys() : gmval;
+
+// Changes the service (the namespace of the keys) for the next calls. "" goes back to the default. Ok / InvalidArgument
+[global, bind = typed_gml]
+function biometrics_set_service(service : string) : int32;
+
+[global, bind = typed_gml]
+function biometrics_get_service() : string;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Errors, version, shutdown
+// ---------------------------------------------------------------------------------------------------------------------
+
+// BiometricsError of the last synchronous call that failed on the game thread (Ok after a call that worked)
+[global, bind = typed_gml]
+function biometrics_get_last_error_code() : int32;
+
+// Message of the last error ("" after a call that worked)
+[global, bind = typed_gml]
+function biometrics_get_last_error() : string;
+
+// "1.0.0"
+[global, bind = typed_gml]
+function biometrics_get_version() : string;
+
+// Called by the runner when the game ends: closes an open prompt (its callback gets AppCancel) and stops the worker.
+[global, finish_fn, bind = typed_gml]
+function biometrics_shutdown() : unit;

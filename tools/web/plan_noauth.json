@@ -1,0 +1,6 @@
+{
+  "steps": [
+    {"until": "done RESULT", "timeout": 120000},
+    {"eval": "PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(String)"}
+  ]
+}

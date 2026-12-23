@@ -140,7 +140,7 @@ yyp = '''{
   "AudioGroups":[
     {"$GMAudioGroup":"v1","%%Name":"audiogroup_default","exportDir":"","name":"audiogroup_default","resourceType":"GMAudioGroup","resourceVersion":"2.0","targets":-1,},
   ],
-  "configs":{"children":[{"children":[],"name":"Autotest",},{"children":[],"name":"AutotestMatch",},],"name":"Default",},
+  "configs":{"children":[{"children":[],"name":"Autotest",},{"children":[],"name":"AutotestMatch",},{"children":[],"name":"AutotestPerson",},],"name":"Default",},
   "defaultScriptType":0,
   "Folders":[
 %s

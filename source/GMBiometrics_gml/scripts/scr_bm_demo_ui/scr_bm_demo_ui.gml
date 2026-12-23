@@ -8,6 +8,10 @@
 #macro AutotestMatch:GMBM_AUTOTEST true
 #macro GMBM_MATCH false
 #macro AutotestMatch:GMBM_MATCH true
+// AutotestPerson: on a real phone, a person answers a few prompts; each prompt says what to do
+#macro AutotestPerson:GMBM_AUTOTEST true
+#macro GMBM_PERSON false
+#macro AutotestPerson:GMBM_PERSON true
 
 #macro BM_COL_PANEL    make_colour_rgb(36, 40, 50)
 #macro BM_COL_BTN      make_colour_rgb(52, 58, 72)

@@ -23,20 +23,23 @@ writes `gmbm_autotest_log.txt` in the save folder (ending in `done RESULT=PASS` 
 The prompt checks open a real system prompt and close it with `biometrics_cancel()` one second later, so nobody has to
 touch the sensor. On a machine with a sensor the prompt shows for that second.
 
-## Results, 2026-12-12
+## Results, 2026-12-12 (real phones 2026-12-22)
 
 | Platform | Result | Machine |
 |---|---|---|
 | Windows 11 | 39 / 39 pass | Windows PC (Windows Hello with a fingerprint reader): Hello prompt opened and cancelled, DPAPI storage; the read of a gated value was cancelled, not confirmed |
 | macOS | 39 / 39 pass | Mac mini (no Touch ID): biometrics report `HardwareUnavailable`; the password prompt opened and cancelled; storage in the login keychain (IDE runner, no entitlement) |
 | HTML5 | 12 / 12 pass | headless Edge on the laptop: everything `Unsupported`, the WebAuthn platform authenticator seen (`platform_code` 1) |
-| iOS | builds (xcframework, device arm64 + simulator arm64/x86_64), not run | the Mac's only simulator runtime is iOS 27, where GameMaker 2024.14 games do not start |
+| iPhone 13 (iOS 27) | 39 / 39 (2026-12-13, prompts cancelled by the app); 2026-12-22 with a person: 41 / 43, the 2 failures were the test's wrong expectation (see below) | no Face ID face set up: the person typed the passcode twice (an authentication and a read of a `BiometryOrDeviceCredential` value) and pressed Cancel; all three answers came back right |
+| Pixel 9 | 46 / 46 with a person | the person used their fingerprint twice (an authentication and a read of a `Biometry` value), the PIN twice (an authentication and a read of a `BiometryOrDeviceCredential` value) and pressed Cancel once |
 | Android 15 | 38 / 38 with no screen lock, 43 / 43 with a PIN, 58 / 58 with a PIN and a fingerprint | emulator on the Mac mini, with a PIN and simulated fingerprints |
 | Linux | 38 / 38 pass, and 15 / 15 checks of locked / missing keyrings | Ubuntu 24.04 desktop (library built on 22.04) |
 
-Tested with a real answer only on the Android emulator: finger and PIN matches, wrong fingers, lockout, the cancel button,
-going back, and `KeyInvalidated` after enrolling a finger. Not tested anywhere yet: a successful match on Windows, macOS
-or iOS, a real phone, Android 9-14, KWallet.
+Real answers: on the Pixel 9 and the iPhone 13 by a person (config `AutotestPerson`: each prompt says what to do), and
+on the Android emulator by `bm_emu.sh` (also wrong fingers, lockout, going back and `KeyInvalidated` after enrolling a
+finger). The iPhone run expected `method` DeviceCredential after the passcode; iOS reports `Unknown` (Apple does not say
+which way was used), so the test now expects `Unknown` on Apple; it was not run again. Not tested: real Face ID or Touch
+ID, a successful match on Windows or macOS, Android 9-14, KWallet.
 
 ## By hand on a device
 

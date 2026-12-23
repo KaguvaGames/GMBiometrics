@@ -183,7 +183,7 @@ function bm_test_match(_name, _who, _start, _error, _method = BiometricsMethod.N
             if (_o != "") return bm_fail(_o);
             var _r = _ctx.results.r;
             if (_r.error != e || _r.success != (e == BiometricsError.Ok)) return bm_fail($"{bm_error_name(_r.error)} ({_r.message}, code {_r.platform_code}), expected {bm_error_name(e)}");
-            if (_r.method != m) return bm_fail($"method {bm_method_name(_r.method)}, expected {bm_method_name(m)}");
+            if (m != undefined && _r.method != m) return bm_fail($"method {bm_method_name(_r.method)}, expected {bm_method_name(m)}");
             if (v != undefined && _r.value != v) return bm_fail($"value '{_r.value}', expected '{v}'");
             if (biometrics_is_busy()) return bm_fail("still busy");
             return bm_pass(_r.message);
@@ -232,6 +232,37 @@ function bm_add_match_checks(_t, _bio, _any)
     array_push(_t, bm_test_match("the BiometryOrDeviceCredential value survives the enrolment", "finger", _get_any, _ok, _finger, "either"));
     array_push(_t, bm_test_match("five wrong fingers -> Lockout", "lockout", _auth, BiometricsError.Lockout));
     array_push(_t, bm_test_match("during the lockout the PIN still opens the value", "pin", _get_any, _ok, _pin, "either"));
+}
+
+/// Checks a person answers on a real phone (the AutotestPerson configuration). Each prompt says what to do; only test
+/// values made up here are stored, and storage_clear removes them at the end
+function bm_add_person_checks(_t, _bio, _any)
+{
+    var _ok = BiometricsError.Ok, _b = BiometricsMethod.Biometric, _c = BiometricsMethod.DeviceCredential;
+    if (os_type == os_ios || os_type == os_macosx) _c = BiometricsMethod.Unknown; // Apple does not say whether the passcode was used
+    var _n = (_bio ? 2 : 0) + (_any ? 2 : 0) + ((_bio || _any) ? 1 : 0), _i = 0;
+    var _pin = os_type == os_ios ? "your passcode" : "your PIN";
+    if (_bio)
+    {
+        _i++; array_push(_t, bm_test_match("a person: biometrics", "person", method({ s: $"Step {_i} of {_n}: use your fingerprint or face" }, function(_ctx) {
+            return biometrics_authenticate(bm_options(s), _ctx.cb("r")); }), _ok, _b));
+        array_push(_t, bm_test_set("a person: set a Biometry test value", "p_bio", "made-up test value 1", BiometricsAccess.Biometry));
+        _i++; array_push(_t, bm_test_match("a person: read it with biometrics", "person", method({ s: $"Step {_i} of {_n}: use your fingerprint or face again" }, function(_ctx) {
+            return biometrics_storage_get("p_bio", bm_options(s), _ctx.cb("r")); }), _ok, _b, "made-up test value 1"));
+    }
+    if (_any)
+    {
+        _i++; array_push(_t, bm_test_match("a person: the PIN / passcode", "person", method({ s: $"Step {_i} of {_n}: {_bio ? "choose 'Use PIN' and " : ""}type {_pin}" }, function(_ctx) {
+            return biometrics_authenticate(bm_options(s, true), _ctx.cb("r")); }), _ok, _c));
+        array_push(_t, bm_test_set("a person: set a BiometryOrDeviceCredential test value", "p_any", "made-up test value 2", BiometricsAccess.BiometryOrDeviceCredential));
+        _i++; array_push(_t, bm_test_match("a person: read it with the PIN / passcode", "person", method({ s: $"Step {_i} of {_n}: {_bio ? "choose 'Use PIN' and " : ""}type {_pin} again" }, function(_ctx) {
+            return biometrics_storage_get("p_any", bm_options(s), _ctx.cb("r")); }), _ok, _c, "made-up test value 2"));
+    }
+    if (_bio || _any)
+    {
+        _i++; array_push(_t, bm_test_match("a person: Cancel -> UserCancel", "person", method({ s: $"Step {_i} of {_n} (last): press Cancel", k: _bio ? "p_bio" : "p_any" }, function(_ctx) {
+            return biometrics_storage_get(k, bm_options(s), _ctx.cb("r")); }), BiometricsError.UserCancel));
+    }
 }
 
 /// All the checks for this device
@@ -409,6 +440,7 @@ function bm_build_checks()
         }));
 
     if (GMBM_MATCH) bm_add_match_checks(_t, _bio == BiometricsError.Ok, _any == BiometricsError.Ok);
+    if (GMBM_PERSON) bm_add_person_checks(_t, _bio == BiometricsError.Ok, _any == BiometricsError.Ok);
 
     if (_st) array_push(_t, { name: "storage_clear at the end", run: function() {
         var _r = biometrics_storage_clear();

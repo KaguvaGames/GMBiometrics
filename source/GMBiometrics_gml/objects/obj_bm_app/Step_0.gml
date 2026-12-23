@@ -11,7 +11,7 @@ if (room == rm_bm_tests)
     // the self-test page runs the checks; wait for them (or 4 minutes; 20 with a person answering)
     var _r = global.bm_runner;
     var _done = is_struct(_r) && _r.done;
-    if (!_done && current_time - autotest_start < (GMBM_MATCH ? 3000000 : 240000)) exit;
+    if (!_done && current_time - autotest_start < (GMBM_MATCH || GMBM_PERSON ? 3000000 : 240000)) exit;
     screen_save(game_save_id + "gmbm_autotest_" + room_get_name(room) + ".png");
     if (is_struct(_r))
     {

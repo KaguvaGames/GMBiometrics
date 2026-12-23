@@ -75,6 +75,8 @@ Notes:
 
 - Windows Hello always has a PIN, so `allow_device_credential` makes no difference there, and `method` is `Unknown`
   (Windows does not say whether the face, finger or PIN was used).
+- On iOS and macOS `method` is `Unknown` when `allow_device_credential` is true: Apple does not say whether Face ID,
+  Touch ID or the passcode unlocked it.
 - Windows may ignore a cancel request; `biometrics_cancel()` still ends the request at once with `AppCancel` and asks
   the Windows Security dialog to close.
 - Android 9-10 cannot unlock a `BiometryOrDeviceCredential` value with the PIN (the Keystore needs a biometric there);

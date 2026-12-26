@@ -11,6 +11,19 @@ platform code).
   frame). Nothing to poll. Every callback is called exactly once, also when the call is refused at once.
 - Errors are a `BiometricsError` code, the same on every platform: cancel, lockout, not enrolled, no hardware...
 
+## When to use it
+
+**A good choice for:**
+
+- Keeping a login token or a save key in the system's own secure store, on phones, Windows, macOS and Linux.
+- Unlocking a saved login or a parents' page with a fingerprint, a face or the device's PIN on phones, Windows and macOS.
+
+**Better with something else:**
+
+- Ordinary saves and settings: ini files or buffer_save are simpler. To make a save harder to edit, GameMaker has ds_map_secure_save.
+- Web games: nothing works in a browser. On Linux only the secure storage works, with no fingerprint or face.
+- Encrypting files or messages between players: that is a job for GMSodium. This one keeps small secrets on one device.
+
 ## API
 
 The full reference is the spec: [spec.gmidl](source/GMBiometrics_gml/extensions/GMBiometrics/source/spec.gmidl)
@@ -137,8 +150,6 @@ HTML5 glue (the dispatcher wrapper, ExtensionCore callback handles and buffer si
 | HTML5 | hand-written | `GMBiometrics.js` |
 
 Testing: see [TESTING.md](TESTING.md).
-
-License: MIT.
 
 ## Support
 
